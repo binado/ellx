@@ -15,6 +15,7 @@ from cosmograd import Perturbations
 from jax import Array
 from jax.typing import ArrayLike
 
+from ellx.geometry import spatial_curvature
 from ellx.integrate.base import (
     TransferFn,
     WindowFn,
@@ -129,6 +130,7 @@ class FFTLog:
         chi: npt.NDArray,
         ell_min: float,
         transfers: TransferFn,
+        curvature: Array | None = None,
     ) -> Callable[[Array], tuple[Array, Array]]:
         r"""Per-:math:`\ell` projected sources of each term, for diagnostics and :meth:`spectra`.
 
@@ -146,6 +148,11 @@ class FFTLog:
             Smallest multipole, which places each kernel's bias (static).
         transfers
             Wavenumber parts of the transfers by term name, ``k -> {term: T(k)}``.
+
+        curvature
+            Spatial K in inverse square Mpc. Include the first variation of
+            the radial eigenfunctions at fixed Laplacian k when supplied.
+            Only the value and first derivative at flatness are supported.
 
         Returns
         -------
@@ -167,16 +174,17 @@ class FFTLog:
             groups[(row.bessel_derivative, row.chi_power)].append(s)
         order_of_terms = np.concatenate([idx for idx in groups.values()])
         inverse = np.argsort(order_of_terms)
-        biases = {key: self.bias_for(ell_min, *key) for key in groups}
-        # The kernel of a term with chi_power p transforms W / chi^p.
-        chi_powers = np.asarray([row.chi_power for row in rows], dtype=float)
-        win = win * chi_j[None, :] ** (-chi_powers[:, None])
+        keys = set(groups)
+        if curvature is not None:
+            for order, _ in groups:
+                keys.update((n, 0) for n in range(order + 2))
+        biases = {key: self.bias_for(ell_min, *key) for key in keys}
 
         def source_at(ell: Array) -> tuple[Array, Array]:
             log_kr = 0.5 * jnp.log(ell * (ell + 1.0)) + self.log_kr_offset
             k = jnp.exp(log_kr) / chi_j[::-1]
-            blocks = []
-            for (order, shift), idx in groups.items():
+
+            def transform(w: Array, order: int, shift: int = 0) -> Array:
                 p = fl.plan(
                     self._kernel(ell, order, shift),
                     n,
@@ -184,8 +192,29 @@ class FFTLog:
                     bias=biases[(order, shift)],
                     log_kr=log_kr,
                 )
-                res = jax.vmap(lambda a, p=p: fl.forward(a, p))(win[np.asarray(idx)])
-                blocks.append(res * k ** (-1.0 - shift))
+                res = jax.vmap(lambda a: fl.forward(a, p))(w * chi_j ** (-shift))
+                return res * k ** (-1.0 - shift)
+
+            blocks = []
+            for (order, shift), idx in groups.items():
+                w = win[np.asarray(idx)]
+                base = transform(w, order, shift)
+                if curvature is not None:
+                    # Differentiate the normalized hyperspherical kernel at
+                    # fixed k, then apply the radial derivatives by Leibniz.
+                    angular = ell * (ell + 1)
+                    b = 0.5 - angular / 6
+                    response = (
+                        transform(w * chi_j**2, order) / 6
+                        + (order * b - angular / 12) * base / k**2
+                        + b * transform(w * chi_j, order + 1) / k
+                    )
+                    if order:
+                        response += order * transform(w * chi_j, order - 1) / (3 * k)
+                    if order == 2:
+                        response += transform(w, 0) / (3 * k**2)
+                    base = base + curvature * response
+                blocks.append(base)
             raw = jnp.concatenate(blocks, axis=0)[inverse]  # (n_terms, n)
             by_term = transfers(k)
             amp = jnp.stack([by_term[name] for name in terms])
@@ -208,7 +237,9 @@ class FFTLog:
         chi = self.chi_grid(chi_range)
         win = jnp.concatenate(list(windows(jnp.asarray(chi))), axis=0)
         ell_min = float(np.min(ells))
-        source_at = self.sources(flat, win, chi, ell_min, transfers)
+        source_at = self.sources(
+            flat, win, chi, ell_min, transfers, spatial_curvature(cosmology.background)
+        )
         weights = trapezoid_weights(
             chi.shape[0], float(np.log(chi[-1] / chi[0]) / (chi.shape[0] - 1))
         )

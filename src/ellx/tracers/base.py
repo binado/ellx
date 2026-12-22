@@ -12,7 +12,7 @@ from cosmograd import Perturbations
 from jax import Array
 from jax.typing import ArrayLike
 
-from ellx import physics
+from ellx import geometry, physics
 from ellx.los import DirectLineOfSight, LineOfSight
 from ellx.utils.interpolate import cubic_interp
 
@@ -176,8 +176,11 @@ def counts_windows(
     if tracer.rsd:
         out["rsd"] = physics.rsd(sel, los.growth_rate, growth)
     if tracer.magnification is not None:
-        efficiency = physics.lensing_efficiency(chi, sel)
-        out["magnification"] = physics.convergence(chi, efficiency, z, growth)
+        curvature = geometry.spatial_curvature(los.cosmology.background)
+        efficiency = physics.lensing_efficiency(chi, sel, curvature)
+        out["magnification"] = physics.convergence(
+            geometry.transverse(chi, curvature)[0], efficiency, z, growth
+        )
     if tracer.png is not None:
         out["png"] = physics.png(sel, fnl, p["bphi"])
     return out
@@ -231,6 +234,9 @@ def dl_selection(dl_grid: ArrayLike, ndl_grid: ArrayLike, los: LineOfSight) -> A
     :math:`d_L(\chi)`.
     """
     chi, z = los.chi, los.z
-    dl = (1.0 + z) * chi
+    s, c = geometry.transverse(
+        chi, geometry.spatial_curvature(los.cosmology.background)
+    )
+    dl = (1.0 + z) * s
     ndl = cubic_interp(dl, dl_grid, ndl_grid)
-    return ndl * ((1.0 + z) + chi * los.hubble)
+    return ndl * ((1.0 + z) * c + s * los.hubble)

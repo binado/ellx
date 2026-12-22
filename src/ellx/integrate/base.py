@@ -27,7 +27,7 @@ class Integrator(Protocol):
 
     Each integrator owns its :math:`\chi` grid, how it maps over :math:`\ell` and
     how it reduces sources to spectra; :class:`~ellx.Model` owns the
-    tracers, parameters and noise. Flat geometry and scale-independent
+    tracers, parameters and noise. Flat fiducial geometry and scale-independent
     growth are assumed.
 
     The redshift range ``[zmin, zmax]`` is part of the integrator: it fixes the

@@ -1,7 +1,7 @@
 r"""Wavenumber parts of the rank-1 linear transfers, from native cosmograd perturbations.
 
 The redshift parts (growth) live in the radial windows of :mod:`ellx.physics`.
-Projection assumes flat geometry and scale-independent growth. Distances are
+The Weyl transfer assumes flat geometry and scale-independent growth. Distances are
 in Mpc and Hubble rates and wavenumbers in 1/Mpc.
 
 The linear spectrum is evaluated wherever the integrators place their

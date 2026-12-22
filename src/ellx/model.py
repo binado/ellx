@@ -137,7 +137,7 @@ class Model:
         Multipoles.
     cosmology
         Factory receiving ``params["cosmo"]`` unchanged and returning native
-        cosmograd perturbations. Flat geometry and scale-independent growth
+        cosmograd perturbations. Scale-independent growth and flat fiducial geometry
         are assumed. CosmoPower growth is valid only through z=5;
         CosmoPower with CMB lensing is unsupported.
     integrator
