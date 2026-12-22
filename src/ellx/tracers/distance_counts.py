@@ -12,7 +12,7 @@ from jax import Array
 from jax.tree_util import register_dataclass
 from jax.typing import ArrayLike
 
-from ellx import physics
+from ellx import geometry, physics
 from ellx.bias import Bias
 from ellx.los import LineOfSight
 from ellx.noise import Noise
@@ -150,7 +150,8 @@ class DistanceCounts(Tracer):
                 sel, self.bias(z, los.cosmology, p), growth
             )
         if self.rsd or self.magnification is not None:
-            gamma = physics.distance_gamma(chi, hubble, z)
+            curvature = geometry.spatial_curvature(los.cosmology.background)
+            gamma = physics.distance_gamma(chi, hubble, z, curvature)
         if self.rsd:
             out["rsd"] = physics.lsd(sel, los.growth_rate, growth, gamma)
         if self.magnification is not None:
@@ -158,11 +159,14 @@ class DistanceCounts(Tracer):
                 los.cosmology.background.hubble_parameter, (z,), (jnp.ones_like(z),)
             )
             hubble_prime_ratio = 1.0 - (1.0 + z) * dh_dz / hubble
+            s, c = geometry.transverse(chi, curvature)
             beta = physics.distance_lensing_beta(
-                gamma, hubble_prime_ratio, p["s"], p["be"]
+                gamma, hubble_prime_ratio, p["s"], p["be"], c
             )
-            efficiency = physics.distance_lensing_efficiency(chi, sel, gamma, beta)
-            out["magnification"] = physics.convergence(chi, efficiency, z, growth)
+            efficiency = physics.distance_lensing_efficiency(
+                chi, sel, gamma, beta, curvature
+            )
+            out["magnification"] = physics.convergence(s, efficiency, z, growth)
         if self.png is not None:
             out["png"] = physics.png(sel, fnl, p["bphi"])
         return out

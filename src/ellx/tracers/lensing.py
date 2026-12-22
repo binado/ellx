@@ -10,7 +10,7 @@ from jax import Array
 from jax.tree_util import register_dataclass
 from jax.typing import ArrayLike
 
-from ellx import physics
+from ellx import geometry, physics
 from ellx.los import LineOfSight
 from ellx.noise import Noise
 from ellx.tracers.base import Tracer, nz_selection
@@ -55,8 +55,16 @@ class CMBLensing(Tracer):
         self, los: LineOfSight, p: dict, fnl: ArrayLike = 0.0
     ) -> dict[str, Array]:
         chi_source = los.cosmology.background.comoving_distance(self.z_source)
-        efficiency = physics.cmb_efficiency(los.chi, chi_source)
-        return {"lensing": physics.convergence(los.chi, efficiency, los.z, los.growth)}
+        curvature = geometry.spatial_curvature(los.cosmology.background)
+        efficiency = physics.cmb_efficiency(los.chi, chi_source, curvature)
+        return {
+            "lensing": physics.convergence(
+                geometry.transverse(los.chi, curvature)[0],
+                efficiency,
+                los.z,
+                los.growth,
+            )
+        }
 
     def ell_factors(self, ell: ArrayLike, p: dict) -> dict[str, Array]:
         ell = jnp.asarray(ell, dtype=float)
@@ -104,8 +112,16 @@ class WeakLensing(Tracer):
     def windows(
         self, los: LineOfSight, p: dict, fnl: ArrayLike = 0.0
     ) -> dict[str, Array]:
-        efficiency = physics.lensing_efficiency(los.chi, self.selection(los))
-        return {"shear": physics.convergence(los.chi, efficiency, los.z, los.growth)}
+        curvature = geometry.spatial_curvature(los.cosmology.background)
+        efficiency = physics.lensing_efficiency(los.chi, self.selection(los), curvature)
+        return {
+            "shear": physics.convergence(
+                geometry.transverse(los.chi, curvature)[0],
+                efficiency,
+                los.z,
+                los.growth,
+            )
+        }
 
     def ell_factors(self, ell: ArrayLike, p: dict) -> dict[str, Array]:
         ell = jnp.asarray(ell, dtype=float)

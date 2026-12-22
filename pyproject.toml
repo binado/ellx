@@ -71,3 +71,6 @@ notebooks = [
     "pydantic-settings>=2.15.0,<3",
     "blackjax>=1.6.2",
 ]
+
+[tool.uv.sources]
+cosmograd = { git = "https://github.com/binado/cosmograd.git", rev = "a73a918e9278fdc851dabeac7250e86d94ccac33" }

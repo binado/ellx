@@ -21,6 +21,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.typing import ArrayLike
 
+from ellx.geometry import transverse
+
 
 def density(sel: ArrayLike, bias: ArrayLike, growth: ArrayLike) -> Array:
     r"""Intrinsic clustering :math:`b(z)\, D(z)\, dN/d\chi`."""
@@ -74,22 +76,27 @@ def _reverse_cumulative(chi: Array, f: Array) -> Array:
     return jnp.concatenate([tail, jnp.zeros(1)])
 
 
-def lensing_efficiency(chi: ArrayLike, sel: ArrayLike) -> Array:
-    r"""Lensing efficiency :math:`g(\chi) = \int_\chi n(\chi')(1 - \chi/\chi')\, d\chi'` of a source population.
+def lensing_efficiency(
+    chi: ArrayLike, sel: ArrayLike, curvature: ArrayLike | None = None
+) -> Array:
+    r"""Integrate :math:`S_K(\chi_s-\chi)/S_K(\chi_s)` over the source population.
 
-    Computed as :math:`N_{\ge}(\chi) - \chi M_{\ge}(\chi)` from two reverse cumulative trapezoid sums
-    on the fixed :math:`\chi` grid (:math:`O(n_\chi)`), with :math:`n = \mathrm{sel}`
-    (:math:`dN/d\chi`) and :math:`M_{\ge} = \int_\chi n/\chi'`.
+    The addition identity reduces this to two reverse cumulative sums on
+    the radial grid. Curvature terms are accurate through first order.
     """
     chi = jnp.asarray(chi)
     sel = jnp.asarray(sel)
-    return _reverse_cumulative(chi, sel) - chi * _reverse_cumulative(chi, sel / chi)
+    s, c = transverse(chi, curvature)
+    return c * _reverse_cumulative(chi, sel) - s * _reverse_cumulative(chi, sel * c / s)
 
 
-def distance_gamma(chi: ArrayLike, hubble: ArrayLike, z: ArrayLike) -> Array:
-    r"""Luminosity-distance-space factor :math:`\gamma(\chi) = \chi\mathcal{H}/(1 + \chi\mathcal{H})` with :math:`\mathcal{H} = H / (1 + z)`."""
-    chi_ch = jnp.asarray(chi) * jnp.asarray(hubble) / (1.0 + jnp.asarray(z))
-    return chi_ch / (1.0 + chi_ch)
+def distance_gamma(
+    chi: ArrayLike, hubble: ArrayLike, z: ArrayLike, curvature: ArrayLike | None = None
+) -> Array:
+    r"""Luminosity-distance-space factor :math:`\gamma(\chi) = S_K\mathcal{H}/(C_K + S_K\mathcal{H})` with :math:`\mathcal{H} = H / (1 + z)`."""
+    s, c = transverse(chi, curvature)
+    chi_ch = s * jnp.asarray(hubble) / (1.0 + jnp.asarray(z))
+    return chi_ch / (c + chi_ch)
 
 
 def lsd(
@@ -111,17 +118,21 @@ def lsd(
 
 
 def distance_lensing_beta(
-    gamma: ArrayLike, hubble_prime_ratio: ArrayLike, s: ArrayLike, be: ArrayLike
+    gamma: ArrayLike,
+    hubble_prime_ratio: ArrayLike,
+    s: ArrayLike,
+    be: ArrayLike,
+    radial_prime: ArrayLike = 1.0,
 ) -> Array:
     r"""Luminosity-distance-space lensing coefficient :math:`\beta(\chi)`.
 
-    Evaluates the singularity-free (:math:`\chi \to 0`-safe) identity using
-    :math:`\gamma / (\chi\mathcal{H}) = 1 - \gamma`,
+    With :math:`C_K=S_K'` passed as ``radial_prime``, the radial displacement
+    :math:`A=\gamma/\mathcal H` contributes its derivative via
 
     .. math::
 
-        \beta = 3 - 5s - 4\gamma + \gamma^2\left(1 + \frac{\mathcal{H}'}{\mathcal{H}^2}\right) - \gamma b_e
-        = 1 - 5s + \gamma\left[\frac{2}{\chi\mathcal{H}} + \gamma\left(\frac{\mathcal{H}'}{\mathcal{H}^2} - \frac{1}{\chi\mathcal{H}}\right) - 1 - b_e\right],
+        \beta = 2 - 5s - (2 + b_e)\gamma + dA/d\chi,\qquad
+        dA/d\chi = \gamma^2\mathcal H'/\mathcal H^2 + (1-\gamma)^2/C_K^2,
 
     where ``hubble_prime_ratio`` is :math:`\mathcal{H}'/\mathcal{H}^2 = 1 + \dot{H}/H^2`
     and :math:`b_e` is the evolution bias, following Fonseca et al. (2023,
@@ -134,11 +145,16 @@ def distance_lensing_beta(
         - 4.0 * gamma
         + gamma**2 * (1.0 + jnp.asarray(hubble_prime_ratio))
         - gamma * jnp.asarray(be)
+        + (1 - gamma) ** 2 * (1 / jnp.asarray(radial_prime) ** 2 - 1)
     )
 
 
 def distance_lensing_efficiency(
-    chi: ArrayLike, sel: ArrayLike, gamma: ArrayLike, beta: ArrayLike
+    chi: ArrayLike,
+    sel: ArrayLike,
+    gamma: ArrayLike,
+    beta: ArrayLike,
+    curvature: ArrayLike | None = None,
 ) -> Array:
     r"""Luminosity-distance-space lensing efficiency :math:`g_{\mathrm{LDS}}(\chi)`.
 
@@ -147,8 +163,8 @@ def distance_lensing_efficiency(
     .. math::
 
         g_{\mathrm{LDS}}(\chi) = \int_\chi n(\chi')\left[
-            \left(1 - \frac{\chi}{\chi'}\right)(\beta(\chi') - 2)
-            + \frac{\chi}{\chi'}(1 - \gamma(\chi'))
+            \frac{S_K(\chi'-\chi)}{S_K(\chi')}(\beta(\chi') - 2)
+            + \frac{S_K(\chi)}{S_K(\chi') C_K(\chi')}(1 - \gamma(\chi'))
         \right] d\chi'
 
     in :math:`O(n_\chi)` via reverse cumulative trapezoid sums. Pair with
@@ -159,13 +175,16 @@ def distance_lensing_efficiency(
     sel = jnp.asarray(sel)
     gamma = jnp.asarray(gamma)
     beta = jnp.asarray(beta)
-    return _reverse_cumulative(chi, sel * (beta - 2.0)) - chi * _reverse_cumulative(
-        chi, sel * (beta + gamma - 3.0) / chi
+    s, c = transverse(chi, curvature)
+    return c * _reverse_cumulative(chi, sel * (beta - 2.0)) - s * _reverse_cumulative(
+        chi, sel * ((beta - 2.0) * c - (1 - gamma) / c) / s
     )
 
 
-def cmb_efficiency(chi: ArrayLike, chi_star: ArrayLike) -> Array:
-    r"""Single-source-plane efficiency :math:`(\chi_* - \chi)/\chi_*\, \Theta(\chi_* - \chi)`.
+def cmb_efficiency(
+    chi: ArrayLike, chi_star: ArrayLike, curvature: ArrayLike | None = None
+) -> Array:
+    r"""Single-source-plane efficiency :math:`S_K(\chi_* - \chi)/S_K(\chi_*)\, \Theta(\chi_* - \chi)`.
 
     The step is continuous (the efficiency vanishes linearly at :math:`\chi_*`);
     the double ``where`` keeps gradients away from a NaN branch.
@@ -174,7 +193,7 @@ def cmb_efficiency(chi: ArrayLike, chi_star: ArrayLike) -> Array:
     chi_star = jnp.asarray(chi_star)
     inside = chi < chi_star
     efficiency = jnp.where(inside, chi_star - jnp.where(inside, chi, 0.0), 0.0)
-    return efficiency / chi_star
+    return transverse(efficiency, curvature)[0] / transverse(chi_star, curvature)[0]
 
 
 def convergence(
@@ -182,6 +201,7 @@ def convergence(
 ) -> Array:
     r"""Weyl-potential projection :math:`(1 + z)\, D(z)\, g(\chi) / \chi`.
 
+    Pass transverse distance as ``chi``.
     The physical window of every lensing-like term (CMB convergence, galaxy
     shear, magnification). Pair with ``chi_power = -1`` and the Weyl transfer.
     """

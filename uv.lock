@@ -446,16 +446,12 @@ wheels = [
 [[package]]
 name = "cosmograd"
 version = "0.3.3"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/binado/cosmograd.git?rev=a73a918e9278fdc851dabeac7250e86d94ccac33#a73a918e9278fdc851dabeac7250e86d94ccac33" }
 dependencies = [
     { name = "diffrax" },
     { name = "jax" },
     { name = "jaxtyping" },
     { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/0d/c7/869a136677e65cc216e5fe3edc2fbe648140156426db3c2ffc90e8a253e2/cosmograd-0.3.3.tar.gz", hash = "sha256:af44d478b6a93eeb2f0f508d77b9675bd324a6931c746349451cafbf0ce8853b", size = 40284, upload-time = "2026-12-10T20:48:50.867Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/7e/8f2ec4b04edc4d3aa8a727b4d348fdfbaaa3e18ac0fa66cd70f1e3d56185/cosmograd-0.3.3-py3-none-any.whl", hash = "sha256:d5b81d5a7acfbc72d2149e8f4705e99efc31d23673604795a814ce0ac70910d9", size = 55831, upload-time = "2026-12-10T20:48:49.569Z" },
 ]
 
 [[package]]
@@ -629,7 +625,7 @@ notebooks = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cosmograd", specifier = ">=0.3.1,<0.4" },
+    { name = "cosmograd", git = "https://github.com/binado/cosmograd.git?rev=a73a918e9278fdc851dabeac7250e86d94ccac33" },
     { name = "cosmopower-jax", marker = "extra == 'emulator'" },
     { name = "fftloggin", specifier = ">=0.6" },
     { name = "fimx", extras = ["io"], marker = "python_full_version >= '3.12' and extra == 'fimx'", specifier = ">=0.6" },
