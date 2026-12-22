@@ -10,12 +10,7 @@ def spatial_curvature(bg: Background) -> Array | None:
     """Return K in inverse square Mpc, skipping transforms for fixed flat models."""
     if isinstance(bg, (FlatLCDM, FlatW0WaCDM)):
         return None
-    curvature = getattr(bg, "spatial_curvature", None)
-    if curvature is not None:
-        return curvature
-    # Older cosmograd releases expose omega_k on the native backgrounds.
-    omega_k = getattr(bg, "omega_k", None)
-    return None if omega_k is None else -jnp.asarray(omega_k) * bg.hubble_constant**2
+    return bg.spatial_curvature
 
 
 def transverse(chi: ArrayLike, curvature: ArrayLike | None) -> tuple[Array, Array]:

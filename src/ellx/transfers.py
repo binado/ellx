@@ -1,7 +1,7 @@
 r"""Wavenumber parts of the rank-1 linear transfers, from native cosmograd perturbations.
 
 The redshift parts (growth) live in the radial windows of :mod:`ellx.physics`.
-The Weyl transfer assumes flat geometry and scale-independent growth. Distances are
+The Weyl transfer assumes comoving matter and negligible anisotropic stress. Distances are
 in Mpc and Hubble rates and wavenumbers in 1/Mpc.
 
 The linear spectrum is evaluated wherever the integrators place their
@@ -15,6 +15,8 @@ import jax.numpy as jnp
 from cosmograd import Perturbations
 from jax import Array
 from jax.typing import ArrayLike
+
+from ellx.geometry import spatial_curvature
 
 
 def density_transfer(cosmology: Perturbations, k: ArrayLike) -> Array:
@@ -50,14 +52,20 @@ def compute_transfer_functions(
         - ``density``, ``rsd``: :math:`T_\delta(k)`;
         - ``velocity``: :math:`T_\delta(k) / k` (:math:`c = 1`);
         - ``magnification``, ``lensing``, ``shear``:
-          :math:`-\tfrac{3}{2}\Omega_m H_0^2\, T_\delta(k) / k^2`;
+          :math:`-\tfrac{3}{2}\Omega_m H_0^2\, T_\delta(k) / (k^2-3K)`;
         - ``png``: identically one.
     """
     k = jnp.asarray(k)
     matter = density_transfer(cosmology, k)
     bg = cosmology.background
+    curvature = spatial_curvature(bg)
+    poisson = k**2 if curvature is None else k**2 - 3 * curvature
     weyl = (
-        -1.5 * bg.matter_density_parameter(0.0) * bg.hubble_constant**2 * matter / k**2
+        -1.5
+        * bg.matter_density_parameter(0.0)
+        * bg.hubble_constant**2
+        * matter
+        / poisson
     )
     return {
         "density": matter,

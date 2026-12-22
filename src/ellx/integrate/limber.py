@@ -13,6 +13,7 @@ from cosmograd import Perturbations
 from jax import Array
 from jax.typing import ArrayLike
 
+from ellx.geometry import spatial_curvature, transverse
 from ellx.integrate.base import (
     TransferFn,
     WindowFn,
@@ -68,9 +69,32 @@ def bessel_stencil(ell: ArrayLike, order: int) -> dict[int, Array]:
     raise NotImplementedError(f"no Limber stencil for Bessel derivative order {order}")
 
 
+def _curved_stencil(ell: Array, order: int, epsilon: Array) -> dict[int, Array]:
+    """Compose the normalized radial derivative recurrence at fixed k."""
+    result = {0: jnp.ones_like(epsilon)}
+    for _ in range(order):
+        terms: dict[int, Array] = {}
+        for offset, value in result.items():
+            degree = ell + offset
+            for step, coeff in bessel_stencil(degree, 1).items():
+                p = degree + max(step, 0)
+                factor = 1 + (1 - p**2) * epsilon / 2
+                dest = offset + step
+                terms[dest] = (
+                    terms.get(dest, jnp.zeros_like(value)) + value * coeff * factor
+                )
+        result = terms
+    return result
+
+
 @dataclass(frozen=True, kw_only=True)
 class Limber:
     r"""Limber approximation, :math:`k = (\ell + 1/2)/\chi`, on a log-spaced :math:`\chi` grid.
+
+    The expressions below describe the flat limit. For a curvature derivative
+    use :math:`k^2=(\ell+1/2)^2/S_K^2-K` and weight the radial quadrature by
+    :math:`\chi/S_K`. The shifted windows, projection amplitudes and derivative
+    recurrences are expanded to first order at fixed Laplacian wavenumber.
 
     With the shared :math:`4\pi \int d\ln k\, \Delta^2_R S_a S_b` convention, the source is
 
@@ -168,9 +192,16 @@ class Limber:
         win = jnp.concatenate(list(windows(jnp.asarray(chi))), axis=0)
         dlnchi = float(np.log(chi[1] / chi[0]))
         nu = np.asarray(ells, dtype=float) + 0.5
+        curvature = spatial_curvature(cosmology.background)
         k_tab = jnp.asarray(
             np.geomspace(nu.min() / chi[-1], nu.max() / chi[0], self.n_k)
         )
+
+        if curvature is not None:
+            # Extrapolate the end cells so moving k nodes retain their slopes.
+            k_tab = jnp.concatenate(
+                (k_tab[:1] ** 2 / k_tab[1], k_tab, k_tab[-1:] ** 2 / k_tab[-2])
+            )
 
         # θ-dependent but ℓ-independent k amplitudes, computed once.
         by_term = transfers(k_tab)
@@ -196,10 +227,19 @@ class Limber:
 
         weights = trapezoid_weights(self.n_chi, dlnchi)
 
+        distance, _ = transverse(chi_desc, curvature)
+        weights = weights * (chi_desc / distance)
+
         def one_ell(ell: Array, pref: Array) -> Array:
-            k = (ell + 0.5) / chi_desc
+            q = (ell + 0.5) / distance
+            k = q if curvature is None else jnp.sqrt(q**2 - curvature)
             amp = jax.vmap(lambda a: jnp.interp(jnp.log(k), ln_k_tab, a))(amp_tab)
-            coeffs = {n: bessel_stencil(ell, n) for n in set(orders)}
+            coeffs = {
+                n: bessel_stencil(ell, n)
+                if curvature is None
+                else _curved_stencil(ell, n, curvature / k**2)
+                for n in set(orders)
+            }
             src = jnp.zeros_like(amp)
             # jit unrolls this Python loop at trace time (at most 5 offsets).
             for m in offsets:
@@ -213,10 +253,25 @@ class Limber:
                     w = win_desc
                 else:
                     delta = jnp.log(nu_safe / (ell + 0.5)) / dlnchi
-                    w = hermite_cubic_shift(win_pad, dwin_pad, delta, dlnchi, pad)
-                    w = w[:, ::-1]
-                c = jnp.stack([coeffs[n].get(m, jnp.zeros(())) for n in orders])
-                src = src + (c * proj)[:, None] * w
+
+                    def shifted(offset: Array) -> Array:
+                        return hermite_cubic_shift(
+                            win_pad, dwin_pad, offset, dlnchi, pad
+                        )[:, ::-1]
+
+                    if curvature is None:
+                        w = shifted(delta)
+                    else:
+                        # S(chi_m) = (nu_m/nu) S(chi). Expand the inverse
+                        # distance and sqrt(C(chi)/C(chi_m)) at flatness.
+                        d = curvature * chi_desc**2 * ((nu_safe / (ell + 0.5)) ** 2 - 1)
+                        w, slope = jax.jvp(shifted, (delta,), (jnp.ones_like(delta),))
+                        w = w + d * (w / 4 + slope / (6 * dlnchi))
+                zero = jnp.zeros_like(k) if curvature is not None else jnp.zeros(())
+                c = jnp.stack([coeffs[n].get(m, zero) for n in orders])
+                if curvature is None:
+                    c = c[:, None]
+                src = src + c * proj * w
             weight = 4.0 * jnp.pi * cosmology.primordial_power_spectrum(k) * weights
             return pair_spectra(src * amp, pref, obs_index, len(terms), weight)
 

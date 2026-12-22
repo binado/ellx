@@ -58,7 +58,7 @@ print(cl["g_0", "kappa"])
 ## Caveats
 
 - Version 1 is a rewrite and is not API-compatible with v0. The last v0 release is tagged `v0-final`. See [CHANGELOG.md](CHANGELOG.md).
-- Tracer windows and FFTLog support first derivatives in spatial curvature at a flat fiducial model. Use `LCDM` or `W0WaCDM` with `omega_k=0.0` and differentiate that parameter. Finite curvature, Limber projections and the matter-to-Weyl conversion still require further work for curved forecasts. Growth must be scale independent.
+- Tracer windows, FFTLog, Limber and Hybrid support first derivatives in spatial curvature at a flat fiducial model. Use `LCDM` or `W0WaCDM` with `omega_k=0.0` and differentiate that parameter. Use the Eisenstein–Hu implementation from [cosmograd #66](https://github.com/binado/cosmograd/pull/66), pinned for uv checkouts. Older PyPI releases omit the matching density correction. Growth must be scale independent. The expansion is local to flatness and does not support finite-curvature predictions.
 
 ## Acknowledgements
 

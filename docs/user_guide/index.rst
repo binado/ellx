@@ -15,5 +15,6 @@ main uses of its spectra: Fisher forecasts and gradient-based inference.
    :hidden:
 
    concepts
+   curvature
    fisher
    likelihood

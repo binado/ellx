@@ -4,12 +4,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from cosmograd import LCDM
+from cosmograd import LCDM, EisensteinHu
 from jax import Array
 from scipy.special import spherical_jn
 
 from ellx import geometry, physics
-from ellx.integrate import FFTLog
+from ellx.integrate import FFTLog, Limber
+from ellx.transfers import compute_transfer_functions
 
 
 def test_lensing_response() -> None:
@@ -115,3 +116,72 @@ def test_distance_lensing_response() -> None:
         rtol=1e-6,
         atol=1e-4,
     )
+
+
+def test_limber_response() -> None:
+    """Compare all radial orders to mode-space integration on a fixed k grid."""
+    terms = ("density", "velocity", "rsd")
+    limber = Limber(zmax=5, n_chi=16385)
+    ell = 20
+    nu = ell + 0.5
+    bounds = (100.0, 10000.0)
+
+    def window(r: Array) -> Array:
+        return jnp.exp(-0.5 * (jnp.log(r / 3000) / 0.12) ** 2)
+
+    def spectra(omega: Array) -> Array:
+        cosmo = EisensteinHu(LCDM(H0=70, omega_m=0.3, omega_k=omega, n_s=1.0))
+        return limber.spectra(
+            [(name,) for name in terms],
+            lambda chi: [window(chi)[None, :] for _ in terms],
+            lambda k: {name: k for name in terms},
+            np.ones((1, 3)),
+            np.array([ell]),
+            bounds,
+            cosmo,
+        )[0] / (4 * jnp.pi * cosmo.primordial_power_spectrum(1.0))
+
+    def modes(omega: float) -> np.ndarray:
+        curvature = -omega * (70 / 299792.458) ** 2
+        k = np.geomspace(nu / bounds[1], nu / bounds[0], 8193)
+        q = np.sqrt(k**2 + curvature)
+        root = np.sqrt(abs(curvature))
+        inverse = np.arcsin if curvature > 0 else np.arcsinh
+
+        def source(degree: int, order: int) -> np.ndarray:
+            if order == 0:
+                s = (degree + 0.5) / q
+                r = inverse(root * s) / root
+                return (
+                    np.sqrt(np.pi / (2 * degree + 1))
+                    * np.asarray(window(r))
+                    * k
+                    / q
+                    / (1 - curvature * s**2) ** 0.25
+                )
+            down = degree * np.sqrt(q**2 - degree**2 * curvature)
+            up = (degree + 1) * np.sqrt(q**2 - (degree + 1) ** 2 * curvature)
+            return (
+                down * source(degree - 1, order - 1)
+                - up * source(degree + 1, order - 1)
+            ) / ((2 * degree + 1) * k)
+
+        v = np.stack([source(ell, n) for n in range(3)])
+        return np.trapezoid(v[:, None] * v[None, :], np.log(k))
+
+    step = 1e-4
+    expected = (modes(step) - modes(-step)) / (2 * step)
+    np.testing.assert_allclose(
+        jax.jacfwd(spectra)(0.0), expected, rtol=1e-4, atol=1e-10
+    )
+
+
+def test_weyl_response() -> None:
+    """At fixed early shape the curved Poisson factors cancel in Weyl ratios."""
+
+    def ratio(omega: Array) -> Array:
+        cosmo = EisensteinHu(LCDM(H0=70, omega_m=0.3, omega_k=omega))
+        weyl = compute_transfer_functions(cosmo, jnp.array([0.00035, 0.01]))["lensing"]
+        return weyl[0] / weyl[1]
+
+    np.testing.assert_allclose(jax.grad(ratio)(0.0), 0.0, atol=1e-8)
