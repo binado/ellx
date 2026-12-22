@@ -73,4 +73,4 @@ notebooks = [
 ]
 
 [tool.uv.sources]
-cosmograd = { git = "https://github.com/binado/cosmograd.git", rev = "83166424445908822b5cc151ff2064eac1e5d03b" }
+cosmograd = { git = "https://github.com/binado/cosmograd.git", rev = "a73a918e9278fdc851dabeac7250e86d94ccac33" }

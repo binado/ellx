@@ -446,7 +446,7 @@ wheels = [
 [[package]]
 name = "cosmograd"
 version = "0.3.3"
-source = { git = "https://github.com/binado/cosmograd.git?rev=83166424445908822b5cc151ff2064eac1e5d03b#83166424445908822b5cc151ff2064eac1e5d03b" }
+source = { git = "https://github.com/binado/cosmograd.git?rev=a73a918e9278fdc851dabeac7250e86d94ccac33#a73a918e9278fdc851dabeac7250e86d94ccac33" }
 dependencies = [
     { name = "diffrax" },
     { name = "jax" },
@@ -625,7 +625,7 @@ notebooks = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cosmograd", git = "https://github.com/binado/cosmograd.git?rev=83166424445908822b5cc151ff2064eac1e5d03b" },
+    { name = "cosmograd", git = "https://github.com/binado/cosmograd.git?rev=a73a918e9278fdc851dabeac7250e86d94ccac33" },
     { name = "cosmopower-jax", marker = "extra == 'emulator'" },
     { name = "fftloggin", specifier = ">=0.6" },
     { name = "fimx", extras = ["io"], marker = "python_full_version >= '3.12' and extra == 'fimx'", specifier = ">=0.6" },

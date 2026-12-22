@@ -24,9 +24,10 @@ even when its value is zero. For example, given tracers and multipoles,
    derivative = jax.jacfwd(signal)(0.0)
 
 Choose the grid to cover the tracer support. Keep grid nodes away from
-discontinuous selection cutoffs when checking finite differences. Set a
-fixed matter-era ``a_initial`` for these comparisons because the automatic
-growth start is selected on a discrete grid with stopped gradients.
+discontinuous selection cutoffs when checking finite differences. The
+Eisenstein–Hu backend starts at a fixed scale factor of 1e-5 using the
+Mészáros mode. Its normalization changes flat spectra as well as their
+curvature derivatives. Recompute the fiducial spectra before forecasting.
 
 Scope
 -----
